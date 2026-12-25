@@ -15,6 +15,9 @@ pub mod desktop {
     pub fn title(_: isize) -> String {
         String::new()
     }
+    pub fn input_time() -> u32 {
+        0
+    }
     pub fn foreground() -> isize {
         0
     }

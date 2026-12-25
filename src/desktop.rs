@@ -30,6 +30,16 @@ pub fn setup(cc: &eframe::CreationContext<'_>) -> isize {
     }
     0
 }
+pub fn input_time() -> u32 {
+    unsafe {
+        let mut i = LASTINPUTINFO {
+            cbSize: size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        GetLastInputInfo(&mut i);
+        i.dwTime
+    }
+}
 pub fn foreground() -> isize {
     unsafe { GetForegroundWindow() as isize }
 }

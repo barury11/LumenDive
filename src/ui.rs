@@ -4,6 +4,7 @@ mod panel;
 struct Pending {
     p: Plan,
     automatic: Option<Instant>,
+    input_time: u32,
 }
 pub(super) struct App {
     ctx: Context,
@@ -223,6 +224,18 @@ impl App {
             .filter(|(t, v)| t.elapsed() < Duration::from_millis(750) && v.hwnd == self.active)
             .map(|p| p.1);
         if let Some(old) = &self.job {
+            let recent = old
+                .history
+                .iter()
+                .rev()
+                .filter(|s| s.starts_with("Wykonano:"))
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>();
+            for entry in recent.into_iter().rev() {
+                self.remember(entry)
+            }
+            let old = self.job.as_ref().unwrap();
             self.remember(format!("Poprzednie polecenie skorygowane: {}", old.goal))
         }
         self.abort();
@@ -295,6 +308,7 @@ impl App {
         if !s.input() {
             if !matches!(s.action, Kind::Answer | Kind::Clear) {
                 self.marks.push(s.clone());
+                self.marks.extend(s.marks.iter().cloned());
                 if let Err(e) = self.layer.show(&self.marks) {
                     self.fail(e);
                     return;
@@ -326,9 +340,14 @@ impl App {
                 return;
             }
         }
-        let auto = self.automatic && s.action == Kind::Scroll && p.dest == p.view.hwnd;
+        let auto = self.automatic
+            && s.navigation(&p.view.items)
+            && p.dest == p.view.hwnd
+            && !self.settings
+            && !self.small;
         self.pending = Some(Pending {
             p,
+            input_time: desktop::input_time(),
             automatic: auto.then(|| Instant::now() + Duration::from_millis(1800)),
         });
         self.small = false
@@ -368,6 +387,13 @@ impl App {
         j.history.push(format!("Wykonano: {}", short(&result, 400)));
         j.step += 1;
         j.target = self.active;
+        if matches!(
+            j.goal.to_lowercase().as_str(),
+            "przewiń w dół" | "niżej" | "przewiń w górę" | "wyżej"
+        ) {
+            self.finish("Przewinięto.".into());
+            return;
+        }
         if j.goal.starts_with('=') {
             self.finish("Wpisano tekst.".into());
             return;
@@ -475,7 +501,17 @@ impl App {
             self.cache = None
         }
         if let Some(deadline) = self.pending.as_ref().and_then(|p| p.automatic) {
-            if Instant::now() >= deadline {
+            if self.small
+                || self.settings
+                || self.pending.as_ref().is_some_and(|p| {
+                    desktop::input_time() != p.input_time || p.p.dest != self.active
+                })
+            {
+                if let Some(p) = self.pending.as_mut() {
+                    p.automatic = None;
+                }
+                self.automatic = false;
+            } else if Instant::now() >= deadline {
                 self.approve()
             } else {
                 self.ctx.request_repaint_after(Duration::from_millis(60))

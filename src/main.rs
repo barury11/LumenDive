@@ -2,6 +2,7 @@
 mod brain;
 #[cfg(windows)]
 mod desktop;
+mod icon;
 mod ink;
 #[cfg(not(windows))]
 mod preview;
@@ -178,24 +179,7 @@ fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--self-test") {
         std::process::exit(if self_test().is_ok() { 0 } else { 1 })
     }
-    let mut rgba = vec![];
-    for y in 0..64 {
-        for x in 0..64 {
-            let r = ((x as f32 - 31.5).powi(2) + (y as f32 - 31.5).powi(2)).sqrt();
-            let c = if r >= 31. {
-                [0, 0, 0, 0]
-            } else if y > 11
-                && y < 48
-                && (x as f32 - 31.5).abs() < (y - 11) as f32 * 0.57
-                && y < 49 - ((x as f32 - 31.5).abs() * 0.55) as i32
-            {
-                [29, 48, 82, 255]
-            } else {
-                [206 - y as u8, 236 - y as u8 / 2, 255, 255]
-            };
-            rgba.extend(c)
-        }
-    }
+    let rgba = icon::pixels();
     let opt = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(egui::IconData {
@@ -217,4 +201,65 @@ fn main() -> eframe::Result {
         opt,
         Box::new(|cc| Ok(Box::new(ui::App::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn bus() -> (Bus, Receiver<(u64, bool, Event)>) {
+        let (tx, rx) = mpsc::channel();
+        (
+            Bus {
+                ctx: egui::Context::default(),
+                tx,
+                gen: 0,
+                clock: Arc::new(AtomicU64::new(0)),
+                mic: false,
+            },
+            rx,
+        )
+    }
+    #[test]
+    fn cancellation_drops_late_results() {
+        let (b, rx) = bus();
+        b.emit(Event::Status("przed".into()));
+        b.clock.fetch_add(1, Ordering::SeqCst);
+        b.emit(Event::Status("po".into()));
+        assert!(b.alive().is_err());
+        assert_eq!(rx.try_iter().count(), 1)
+    }
+    #[test]
+    fn direct_matching_and_mode_enforcement() {
+        let (b, _) = bus();
+        let view = View {
+            screen: Screen { w: 1920, h: 1080 },
+            frame: String::new(),
+            items: vec![Control {
+                name: "Plik".into(),
+                x: 120,
+                y: 80,
+            }],
+            hwnd: 0,
+            title: String::new(),
+            sample: vec![],
+        };
+        let mut task = Job {
+            goal: "Kliknij Plik".into(),
+            history: vec![],
+            guide: true,
+            prefs: String::new(),
+            model: 0,
+            step: 0,
+            target: 0,
+        };
+        assert_eq!(plan(&task, &view, &b).unwrap().action, Kind::Point);
+        task.guide = false;
+        assert_eq!(plan(&task, &view, &b).unwrap().action, Kind::Click);
+        task.goal = "=Łódź i żółw".into();
+        let result = plan(&task, &view, &b).unwrap();
+        assert_eq!(result.action, Kind::Type);
+        assert_eq!(result.text, "Łódź i żółw");
+        task.goal = "Przewiń w górę".into();
+        assert_eq!(plan(&task, &view, &b).unwrap().amount, -3);
+    }
 }

@@ -304,8 +304,33 @@ impl App {
         ui.add_enabled_ui(!self.maintenance, |ui| {
             if self.installed.is_none() {
                 ui.horizontal(|ui| {
+                    #[cfg(windows)]
+                    if ui.add(button("Uruchom Ollamę")).clicked() {
+                        let exe = home()
+                            .parent()
+                            .unwrap()
+                            .join("Programs/Ollama/ollama app.exe");
+                        if std::process::Command::new(exe).spawn().is_ok() {
+                            let b = self.bus(false);
+                            thread::spawn(move || {
+                                for _ in 0..15 {
+                                    thread::sleep(Duration::from_secs(1));
+                                    if b.alive().is_err() {
+                                        return;
+                                    }
+                                    if let Ok(list) = models() {
+                                        b.emit(crate::Event::Models(Ok(list)));
+                                        return;
+                                    }
+                                }
+                                b.emit(crate::Event::Models(Err("Ollama offline".into())))
+                            });
+                        } else {
+                            self.error = "Nie znaleziono Ollamy w standardowej lokalizacji.".into()
+                        }
+                    }
                     ui.hyperlink_to("Pobierz Ollamę", "https://ollama.com/download/windows");
-                    ui.label(txt("Uruchom ją, potem odśwież.", 13., SOFT));
+                    ui.label(txt("Potem odśwież.", 13., SOFT));
                 });
             }
             let width = (ui.available_width() - 14.) / 3.;
@@ -372,7 +397,7 @@ impl App {
                 if self.config.guide {
                     "Tylko odpowiedzi, wskazówki i rysowanie na ekranie."
                 } else {
-                    "Zobaczysz podgląd każdego kroku przed wykonaniem."
+                    "Sprawdź każdy krok. Ruch myszą wstrzymuje tryb Auto."
                 },
                 13.,
                 SOFT,
@@ -380,7 +405,7 @@ impl App {
             if !self.config.guide {
                 ui.checkbox(
                     &mut self.automatic,
-                    "Do końca zadania przewijaj po 1,8 s bez pytania",
+                    "Auto  ·  przewijanie, nawigacja i menu po 1,8 s",
                 );
             }
             ui.checkbox(
