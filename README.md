@@ -4,6 +4,15 @@
 
 [Wydania Windows](https://github.com/barury11/LumenDive/releases) · [Kompilacje i testy](https://github.com/barury11/LumenDive/actions/workflows/windows.yml)
 
+<details>
+<summary>Podgląd paska i ustawień</summary>
+
+![Ustawienia Lumen Dive](docs/setup.png)
+
+Widok testowy aplikacji z symulowaną listą modeli. Na Windowsie przezroczyste tło odsłania pulpit.
+
+</details>
+
 ## Start
 
 1. Rozpakuj archiwum wydania. Uruchom zwykłym kontem **LumenDive.exe**. Program jest niepodpisany. Używaj Windows 11 lub Windows 10 2004+ i sterownika grafiki z OpenGL.
