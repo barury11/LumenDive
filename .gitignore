@@ -1,0 +1,9 @@
+/target/
+/dist/
+*.pdb
+*.zip
+*.exe
+.env
+.vscode/
+.idea/
+**/settings.json
