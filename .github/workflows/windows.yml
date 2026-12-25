@@ -1,0 +1,62 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'Cargo.*', 'VERSION', 'build.rs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - run: cargo fmt --check
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - name: Smoke test native Windows code and package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist
+          Copy-Item target/release/lumen-dive.exe dist/LumenDive.exe
+          Copy-Item README.md,THIRD-PARTY.txt dist
+          $p = Start-Process ./dist/LumenDive.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Self-test failed' }
+          (Get-FileHash dist/LumenDive.exe).Hash | Set-Content dist/SHA256.txt
+          Compress-Archive dist/* LumenDive-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumenDive-Windows-x64
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-archive
+          path: LumenDive-Windows-x64.zip
+          retention-days: 2
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-archive
+      - name: Publish once per VERSION
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f VERSION ]; then exit 0; fi
+          version="$(cat VERSION)"
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          if ! gh release view "$version" >/dev/null 2>&1; then
+            gh release create "$version" LumenDive-Windows-x64.zip --target "$GITHUB_SHA" --title "Lumen Dive $version" --notes "Windows x64. Rozpakuj ZIP, uruchom LumenDive.exe. Informacje o uprawnieniach i modelach znajdziesz w README."
+          fi
